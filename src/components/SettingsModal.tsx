@@ -60,6 +60,7 @@ export function SettingsModal({
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
   const [newMemory, setNewMemory] = useState('');
   const importRef = useRef<HTMLInputElement>(null);
   const voices = getAvailableVoices();
@@ -68,7 +69,20 @@ export function SettingsModal({
     setTesting(true);
     setTestResult(null);
     const res = await testGeminiConnection(settings);
-    setTestResult(res);
+    setTestResult({ ok: res.ok, message: res.message });
+    if (res.ok && res.models && res.models.length > 0) {
+      setDiscoveredModels(res.models);
+      if (!res.models.includes(settings.defaultModel)) {
+        const preferred =
+          res.models.find((m) => m === 'gemini-3.6-flash') ??
+          res.models.find((m) => m === 'gemini-3.5-flash-lite') ??
+          res.models.find((m) => m.includes('flash')) ??
+          res.models[0];
+        if (preferred) {
+          onUpdateSettings({ defaultModel: preferred });
+        }
+      }
+    }
     setTesting(false);
   };
 
@@ -125,7 +139,8 @@ export function SettingsModal({
                       placeholder="AIza…"
                       value={settings.apiKey}
                       onChange={(e) => {
-                        onUpdateSettings({ apiKey: e.target.value });
+                        const sanitized = e.target.value.replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, '');
+                        onUpdateSettings({ apiKey: sanitized });
                         setTestResult(null);
                       }}
                     />
@@ -163,6 +178,7 @@ export function SettingsModal({
                       onClick={() => {
                         onUpdateSettings({ apiKey: '' });
                         setTestResult(null);
+                        setDiscoveredModels([]);
                       }}
                     >
                       Clear Key
@@ -189,6 +205,13 @@ export function SettingsModal({
                         {m.label} ({m.id})
                       </option>
                     ))}
+                    {discoveredModels
+                      .filter((id) => !MODEL_OPTIONS.some((m) => m.id === id))
+                      .map((id) => (
+                        <option key={id} value={id}>
+                          {id} (available on your key)
+                        </option>
+                      ))}
                   </select>
                 </div>
 

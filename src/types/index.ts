@@ -103,7 +103,9 @@ export interface ModelOption {
   tier: string;
   description: string;
   supportsThinking: boolean;
+  thinkingParam?: 'budget' | 'level' | 'none';
   defaultThinkingBudget?: number;
+  defaultThinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
 }
 
 export interface ComposerTools {

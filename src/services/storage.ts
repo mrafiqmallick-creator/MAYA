@@ -6,7 +6,7 @@ import type {
   GeneratedImageItem,
   MemoryItem,
 } from '../types';
-import { DEFAULT_SETTINGS } from '../data/presets';
+import { DEFAULT_SETTINGS, resolveModelId } from '../data/presets';
 
 const KEYS = {
   chats: 'maya_v1_chats',
@@ -73,6 +73,7 @@ export function loadSettings(): AppSettings {
     // Keep env key as fallback if user hasn't explicitly entered one
     apiKey: saved.apiKey ?? DEFAULT_SETTINGS.apiKey,
     baseUrl: saved.baseUrl || DEFAULT_SETTINGS.baseUrl,
+    defaultModel: resolveModelId(saved.defaultModel),
   };
 }
 

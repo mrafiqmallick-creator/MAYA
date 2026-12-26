@@ -220,10 +220,18 @@ export function App() {
     const gid = activeChat ? activeChat.gemId : activeGemId;
     return gid ? allGems.find((g) => g.id === gid) ?? null : null;
   }, [activeChat, activeGemId, allGems]);
-  const selectedModel = useMemo(
-    () => MODEL_OPTIONS.find((m) => m.id === selectedModelId) ?? MODEL_OPTIONS[0],
-    [selectedModelId],
-  );
+  const selectedModel = useMemo(() => {
+    const known = MODEL_OPTIONS.find((m) => m.id === selectedModelId);
+    if (known) return known;
+    return {
+      id: selectedModelId,
+      label: selectedModelId,
+      tier: 'Custom',
+      description: 'Model detected on your Gemini API key.',
+      supportsThinking: !selectedModelId.includes('2.0') && !selectedModelId.includes('1.5'),
+      thinkingParam: selectedModelId.includes('2.5') ? ('budget' as const) : ('level' as const),
+    };
+  }, [selectedModelId]);
 
   const isLiveMode = Boolean(settings.apiKey.trim());
 
@@ -1428,7 +1436,12 @@ export function App() {
           settings={settings}
           memories={memories}
           onClose={() => setSettingsState((s) => ({ ...s, open: false }))}
-          onUpdateSettings={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+          onUpdateSettings={(patch) => {
+            setSettings((prev) => ({ ...prev, ...patch }));
+            if (patch.defaultModel) {
+              setSelectedModelId(patch.defaultModel);
+            }
+          }}
           onAddMemory={(item) => {
             if (!isPremium && memories.length >= BILLING_CONFIG.freeLimits.maxMemories) {
               openUpgrade(

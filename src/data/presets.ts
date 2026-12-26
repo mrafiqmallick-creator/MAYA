@@ -2,34 +2,54 @@ import type { AppSettings, Gem, ModelOption } from '../types';
 
 export const MODEL_OPTIONS: ModelOption[] = [
   {
-    id: 'gemini-2.5-flash',
-    label: 'MAYA 2.5 Flash',
+    id: 'gemini-3.6-flash',
+    label: 'MAYA 3.6 Flash',
     tier: 'Fast',
     description: 'Best balance of speed, reasoning, code, and multimodal tasks.',
     supportsThinking: true,
-    defaultThinkingBudget: 2048,
+    thinkingParam: 'level',
+    defaultThinkingLevel: 'medium',
   },
   {
-    id: 'gemini-2.5-pro',
-    label: 'MAYA 2.5 Pro',
+    id: 'gemini-3.8-flash',
+    label: 'MAYA 3.8 Flash',
     tier: 'Pro',
-    description: 'Deep reasoning for complex coding, architecture, math, and research.',
+    description: 'Frontier reasoning for complex coding, architecture, math, and research.',
     supportsThinking: true,
-    defaultThinkingBudget: 8192,
+    thinkingParam: 'level',
+    defaultThinkingLevel: 'high',
   },
   {
-    id: 'gemini-2.0-flash',
-    label: 'MAYA 2.0 Flash',
+    id: 'gemini-3.5-flash-lite',
+    label: 'MAYA 3.5 Flash-Lite',
     tier: 'Lite',
     description: 'Ultra-low latency for quick answers, drafts, and live voice chats.',
-    supportsThinking: false,
+    supportsThinking: true,
+    thinkingParam: 'level',
+    defaultThinkingLevel: 'minimal',
   },
 ];
+
+export const LEGACY_MODEL_MAP: Record<string, string> = {
+  'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-1.5-flash': 'gemini-3.6-flash',
+  'gemini-1.5-flash-002': 'gemini-3.6-flash',
+  'gemini-1.5-pro': 'gemini-3.8-flash',
+  'gemini-1.5-pro-002': 'gemini-3.8-flash',
+  'gemini-2.5-flash': 'gemini-3.6-flash',
+  'gemini-2.5-pro': 'gemini-3.8-flash',
+};
+
+export function resolveModelId(id: string | undefined | null): string {
+  if (!id) return MODEL_OPTIONS[0].id;
+  return LEGACY_MODEL_MAP[id] ?? id;
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
   apiKey: import.meta.env.VITE_GEMINI_API_KEY ?? '',
   baseUrl: import.meta.env.VITE_GEMINI_BASE_URL ?? 'https://generativelanguage.googleapis.com/v1beta',
-  defaultModel: 'gemini-2.5-flash',
+  defaultModel: 'gemini-3.6-flash',
   theme: 'light',
   fontSize: 'md',
   language: 'hinglish',
