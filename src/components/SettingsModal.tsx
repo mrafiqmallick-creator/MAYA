@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { AppSettings, MemoryItem } from '../types';
 import { MODEL_OPTIONS } from '../data/presets';
-import { testGeminiConnection } from '../services/geminiApi';
+import { cleanApiKey, testGeminiConnection } from '../services/geminiApi';
 import { getAvailableVoices } from '../services/voice';
 import { uid } from '../utils/id';
 
@@ -139,8 +139,7 @@ export function SettingsModal({
                       placeholder="AIza…"
                       value={settings.apiKey}
                       onChange={(e) => {
-                        const sanitized = e.target.value.replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, '');
-                        onUpdateSettings({ apiKey: sanitized });
+                        onUpdateSettings({ apiKey: cleanApiKey(e.target.value) });
                         setTestResult(null);
                       }}
                     />
