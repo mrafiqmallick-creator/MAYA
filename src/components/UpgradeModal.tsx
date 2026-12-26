@@ -7,7 +7,10 @@ import {
   Clock,
   Copy,
   Crown,
+  Download,
   ExternalLink,
+  Lock,
+  LogIn,
   Mail,
   ShieldCheck,
   Smartphone,
@@ -19,11 +22,14 @@ import {
   BILLING_CONFIG,
   buildUpiPaymentUri,
   isOwnerEmail,
-  isValidEmail,
   isValidUtr,
-  normalizeEmail,
 } from '../config/billing';
-import { createOrderRef, getLatestRequestForEmail } from '../services/billing';
+import {
+  createOrderRef,
+  getApprovedRequestForEmail,
+  getLatestRequestForEmail,
+} from '../services/billing';
+import { triggerDownload } from '../utils/files';
 
 interface UpgradeModalProps {
   account: UserAccount | null;
@@ -32,7 +38,7 @@ interface UpgradeModalProps {
   usage: DailyUsage;
   reason?: string | null;
   onClose: () => void;
-  onSignIn: (account: UserAccount) => void;
+  onOpenAuth: (tab: 'login' | 'register' | 'forgot' | 'change') => void;
   onSignOut: () => void;
   onSubmitPaymentRequest: (data: {
     email: string;
@@ -52,16 +58,12 @@ export function UpgradeModal({
   usage,
   reason,
   onClose,
-  onSignIn,
+  onOpenAuth,
   onSignOut,
   onSubmitPaymentRequest,
   onOpenOwnerPanel,
   onNotify,
 }: UpgradeModalProps) {
-  const [emailInput, setEmailInput] = useState(account?.email ?? '');
-  const [nameInput, setNameInput] = useState(account?.name ?? '');
-  const [authError, setAuthError] = useState('');
-
   const [orderRef] = useState(() => createOrderRef());
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [payerName, setPayerName] = useState(account?.name ?? '');
@@ -69,6 +71,8 @@ export function UpgradeModal({
   const [noteInput, setNoteInput] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const isLifetimeLocked = plan === 'lifetime' || plan === 'owner';
 
   const upiUri = useMemo(
     () =>
@@ -81,6 +85,7 @@ export function UpgradeModal({
   );
 
   useEffect(() => {
+    if (isLifetimeLocked) return;
     let active = true;
     QRCode.toDataURL(upiUri, {
       width: 220,
@@ -97,10 +102,14 @@ export function UpgradeModal({
     return () => {
       active = false;
     };
-  }, [upiUri]);
+  }, [upiUri, isLifetimeLocked]);
 
   const latestReq = useMemo(
     () => getLatestRequestForEmail(requests, account?.email),
+    [requests, account?.email],
+  );
+  const approvedReq = useMemo(
+    () => getApprovedRequestForEmail(requests, account?.email),
     [requests, account?.email],
   );
 
@@ -115,26 +124,13 @@ export function UpgradeModal({
     }
   };
 
-  const handleSignInSubmit = () => {
-    const cleanEmail = normalizeEmail(emailInput);
-    if (!isValidEmail(cleanEmail)) {
-      setAuthError('Please enter a valid email address.');
+  const handlePaymentSubmit = () => {
+    if (isLifetimeLocked) {
+      setSubmitError('Already purchased — Lifetime Premium cannot be bought twice.');
       return;
     }
-    const cleanName = nameInput.trim() || cleanEmail.split('@')[0];
-    setAuthError('');
-    setPayerName(cleanName);
-    onSignIn({ email: cleanEmail, name: cleanName, signedInAt: Date.now() });
-    if (isOwnerEmail(cleanEmail)) {
-      onNotify('Owner account verified — Free Lifetime access unlocked');
-    } else {
-      onNotify(`Signed in as ${cleanEmail}`);
-    }
-  };
-
-  const handlePaymentSubmit = () => {
     if (!account) {
-      setSubmitError('Please sign in with your email first.');
+      setSubmitError('Please login or register first.');
       return;
     }
     if (!payerName.trim()) {
@@ -160,6 +156,27 @@ export function UpgradeModal({
     setUtrInput('');
     setNoteInput('');
     onNotify('Payment submitted — awaiting owner approval');
+  };
+
+  const handleDownloadReceipt = () => {
+    if (!approvedReq) return;
+    const text = [
+      'MAYA AI — LIFETIME PREMIUM RECEIPT',
+      '===================================',
+      `Status: VERIFIED & PERMANENT (No renewal)`,
+      `Order Ref: ${approvedReq.orderRef}`,
+      `Account Email: ${approvedReq.email}`,
+      `Payer Name: ${approvedReq.payerName}`,
+      `Amount Paid: ₹${approvedReq.amountInr} INR`,
+      `Paid To UPI: ${approvedReq.upiId}`,
+      `Verified UTR: ${approvedReq.utr}`,
+      `Approved By: ${approvedReq.reviewedBy || BILLING_CONFIG.ownerEmail}`,
+      `Approved On: ${new Date(approvedReq.reviewedAt || approvedReq.createdAt).toLocaleString()}`,
+      '',
+      'Note: One-time lifetime license. Re-purchase is permanently locked.',
+    ].join('\n');
+    triggerDownload(`maya-receipt-${approvedReq.orderRef}.txt`, text);
+    onNotify('Receipt downloaded');
   };
 
   const mailtoOwnerHref = latestReq
@@ -191,7 +208,7 @@ export function UpgradeModal({
             </div>
           )}
 
-          {/* Account bar */}
+          {/* Account Card */}
           <div className="account-card">
             {account ? (
               <div className="account-card-row">
@@ -206,7 +223,7 @@ export function UpgradeModal({
                         {plan === 'owner'
                           ? 'Owner · Free Forever'
                           : plan === 'lifetime'
-                            ? 'Lifetime Premium'
+                            ? 'Lifetime Active (Permanent)'
                             : 'Free Plan'}
                       </span>
                     </div>
@@ -229,48 +246,46 @@ export function UpgradeModal({
                       <ShieldCheck size={14} /> Owner Approvals
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary sm"
+                    onClick={() => onOpenAuth('change')}
+                  >
+                    Password
+                  </button>
                   <button type="button" className="btn btn-secondary sm" onClick={onSignOut}>
-                    Switch Email
+                    Logout
                   </button>
                 </div>
               </div>
             ) : (
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>
-                  Sign in with your email to link your plan
+              <div className="account-card-row">
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>
+                    Login or Register to link your plan
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                    Ek baar ₹99 Lifetime plan approve ho jaane ke baad dobara kabhi buy nahi karna padega.
+                  </div>
                 </div>
-                <p className="field-hint" style={{ marginBottom: 12 }}>
-                  Owner (<code>{BILLING_CONFIG.ownerEmail}</code>) automatically gets free forever access &amp; approval controls.
-                </p>
-                <div className="account-signin-grid">
-                  <input
-                    id="billing-email-input"
-                    className="input"
-                    type="email"
-                    placeholder="your@email.com"
-                    value={emailInput}
-                    onChange={(e) => setEmailInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSignInSubmit();
-                    }}
-                  />
-                  <input
-                    id="billing-name-input"
-                    className="input"
-                    placeholder="Your name (optional)"
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSignInSubmit();
-                    }}
-                  />
-                  <button id="btn-billing-signin" type="button" className="btn btn-primary" onClick={handleSignInSubmit}>
-                    Continue
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    id="btn-upgrade-login"
+                    type="button"
+                    className="btn btn-secondary sm"
+                    onClick={() => onOpenAuth('login')}
+                  >
+                    <LogIn size={14} /> Login
+                  </button>
+                  <button
+                    id="btn-upgrade-register"
+                    type="button"
+                    className="btn btn-primary sm"
+                    onClick={() => onOpenAuth('register')}
+                  >
+                    Register
                   </button>
                 </div>
-                {authError && (
-                  <div style={{ color: 'var(--danger)', fontSize: 12.5, marginTop: 8 }}>{authError}</div>
-                )}
               </div>
             )}
           </div>
@@ -297,68 +312,82 @@ export function UpgradeModal({
               </ul>
             </div>
 
-            <div className={`plan-card premium ${plan !== 'free' ? 'current' : ''}`}>
+            <div className={`plan-card premium ${isLifetimeLocked ? 'current' : ''}`}>
               <div className="plan-card-head">
                 <div>
                   <div className="plan-name">Lifetime Premium</div>
                   <div className="plan-price">
-                    <strong>₹{BILLING_CONFIG.premiumPriceInr}</strong> <span>one-time · lifetime</span>
+                    <strong>₹{BILLING_CONFIG.premiumPriceInr}</strong> <span>one-time · never again</span>
                   </div>
                 </div>
-                {plan !== 'free' ? (
-                  <span className="plan-pill lifetime">Active</span>
+                {isLifetimeLocked ? (
+                  <span className="plan-pill lifetime">
+                    <Lock size={11} /> Purchased
+                  </span>
                 ) : (
-                  <span className="model-tier-tag">No renewal</span>
+                  <span className="model-tier-tag">One-Time Only</span>
                 )}
               </div>
               <ul className="plan-features">
-                <li><strong>Unlimited</strong> daily chat &amp; messages</li>
-                <li><strong>MAYA 2.5 Pro</strong> + Deep Thinking mode</li>
+                <li><strong>AI Assistant Pro</strong> (Email, Study, Code, Business, Hinglish)</li>
+                <li><strong>Autonomous AI Agent</strong> (Multi-step Goal Planner &amp; Executor)</li>
+                <li><strong>Unlimited</strong> daily chat &amp; <strong>MAYA 2.5 Pro</strong></li>
                 <li><strong>Deep Research</strong> &amp; Google Search Grounding</li>
-                <li><strong>Unlimited</strong> Image Studio &amp; Custom Gems</li>
-                <li><strong>Unlimited</strong> Canvas AI Refine &amp; Saved Info</li>
+                <li><strong>Unlimited</strong> Image Studio, Custom Gems &amp; Canvas AI</li>
                 <li><strong>JSON, PDF Print &amp; Full Backup</strong> export</li>
               </ul>
             </div>
           </div>
 
-          {/* Status-specific section */}
+          {/* Permanent lock status for Owner */}
           {plan === 'owner' && (
             <div className="status-banner success" style={{ marginTop: 18 }}>
               <ShieldCheck size={18} style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
-                <strong>Owner Free Access Active ({BILLING_CONFIG.ownerEmail})</strong>
+                <strong>Owner Free Access Permanently Active ({BILLING_CONFIG.ownerEmail})</strong>
                 <div style={{ marginTop: 2 }}>
-                  Aapko lifetime sabhi Premium features free hain. UPI payment requests verify &amp; approve karne ke liye <strong>Owner Approvals</strong> panel kholein.
+                  Payment disabled — Owner ko AI Assistant, AI Agent aur sabhi Premium features free forever hain.
                 </div>
               </div>
             </div>
           )}
 
+          {/* Permanent lock status for Lifetime buyers — NO re-purchase allowed */}
           {plan === 'lifetime' && (
-            <div className="status-banner success" style={{ marginTop: 18 }}>
-              <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <strong>Lifetime Premium Approved!</strong>
-                <div style={{ marginTop: 2 }}>
-                  Thank you! Your account has permanent access to all MAYA Pro features.
-                  {latestReq?.utr && (
-                    <> Verified UTR: <code>{latestReq.utr}</code></>
-                  )}
+            <div className="status-banner success" style={{ marginTop: 18, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <strong>Already Purchased — Lifetime Active (Permanent)</strong>
+                  <div style={{ marginTop: 2 }}>
+                    Aapka ₹99 Lifetime plan permanently locked hai — <strong>dobara payment karne ki zaroorat nahi aur re-purchase disabled hai.</strong>
+                    {approvedReq && (
+                      <>
+                        <br />
+                        Order <code>{approvedReq.orderRef}</code> · Verified UTR: <code>{approvedReq.utr}</code>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
+              {approvedReq && (
+                <button type="button" className="btn btn-secondary sm" onClick={handleDownloadReceipt}>
+                  <Download size={14} /> Receipt
+                </button>
+              )}
             </div>
           )}
 
+          {/* Pending approval lock — NO duplicate submission */}
           {plan === 'free' && latestReq?.status === 'pending' && (
             <div className="status-banner warn" style={{ marginTop: 18 }}>
               <Clock size={18} style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ flex: 1 }}>
-                <strong>Payment Pending Owner Approval</strong>
+                <strong>Payment Pending Owner Approval (Re-payment locked)</strong>
                 <div style={{ marginTop: 4, lineHeight: 1.5 }}>
                   Order <code>{latestReq.orderRef}</code> · UTR <code>{latestReq.utr}</code> · ₹{latestReq.amountInr} to <code>{latestReq.upiId}</code>.
                   <br />
-                  <em>No fake unlock:</em> Premium unlocks only after <strong>{BILLING_CONFIG.ownerEmail}</strong> verifies the payment in their UPI app and clicks Approve.
+                  <em>No fake unlock:</em> Premium activates permanently only after <strong>{BILLING_CONFIG.ownerEmail}</strong> verifies receipt on <code>{latestReq.upiId}</code>.
                 </div>
                 <div style={{ marginTop: 10 }}>
                   <a href={mailtoOwnerHref} className="btn btn-secondary sm" style={{ textDecoration: 'none' }}>
@@ -381,8 +410,8 @@ export function UpgradeModal({
             </div>
           )}
 
-          {/* Real India UPI Payment Section (when Free & not currently pending) */}
-          {plan === 'free' && latestReq?.status !== 'pending' && (
+          {/* Real UPI QR Checkout — hidden permanently once Lifetime or Owner or Pending */}
+          {!isLifetimeLocked && latestReq?.status !== 'pending' && (
             <div className="upi-checkout">
               <div className="upi-qr-col">
                 <div className="upi-qr-frame">
@@ -403,7 +432,7 @@ export function UpgradeModal({
 
               <div className="upi-details-col">
                 <div className="upi-section-title">
-                  Original India UPI Payment — ₹{BILLING_CONFIG.premiumPriceInr} Lifetime
+                  Original India UPI — ₹{BILLING_CONFIG.premiumPriceInr} One-Time Forever
                 </div>
 
                 <div className="upi-meta-row">
@@ -452,9 +481,6 @@ export function UpgradeModal({
                     value={utrInput}
                     onChange={(e) => setUtrInput(e.target.value.replace(/\D/g, '').slice(0, 12))}
                   />
-                  <p className="field-hint">
-                    Copy the exact 12-digit UTR from PhonePe / GPay / Paytm receipt after paying ₹99.
-                  </p>
                 </div>
 
                 <div className="field" style={{ marginBottom: 12 }}>
@@ -482,12 +508,8 @@ export function UpgradeModal({
                   disabled={!account || utrInput.length !== 12}
                   onClick={handlePaymentSubmit}
                 >
-                  Submit UTR for Owner Approval
+                  {account ? 'Submit UTR for Owner Approval' : 'Login / Register First'}
                 </button>
-
-                <p className="field-hint" style={{ marginTop: 10 }}>
-                  <strong>Zero Fake Payment:</strong> Submitting a UTR does <em>not</em> unlock Premium automatically. Access activates only after <code>{BILLING_CONFIG.ownerEmail}</code> verifies receipt on <code>{BILLING_CONFIG.upiId}</code>.
-                </p>
               </div>
             </div>
           )}
@@ -495,7 +517,7 @@ export function UpgradeModal({
           <div className="status-banner info" style={{ marginTop: 16, marginBottom: 0 }}>
             <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: 2 }} />
             <span style={{ fontSize: 12.5 }}>
-              <strong>Security note:</strong> Currently this runs in local browser storage (single-device). For real multi-user production payments across phones/PCs, connect Firebase Auth + Firestore (or Razorpay/Cashfree webhook verification) so approvals and ownership are enforced server-side.
+              <strong>Security note:</strong> Local browser storage mode (single device). For real cross-device Auth, email password reset links, and tamper-proof payment locks across phones/PCs, connect Firebase Auth + Firestore.
             </span>
           </div>
         </div>

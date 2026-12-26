@@ -30,6 +30,7 @@ export function loadBillingState(): BillingState {
     if (!raw) {
       return {
         account: null,
+        users: [],
         requests: [],
         usage: createEmptyUsage(),
         ownerPasscodeHash: null,
@@ -38,6 +39,7 @@ export function loadBillingState(): BillingState {
     const parsed = JSON.parse(raw) as Partial<BillingState>;
     return {
       account: parsed.account ?? null,
+      users: Array.isArray(parsed.users) ? parsed.users : [],
       requests: Array.isArray(parsed.requests) ? parsed.requests : [],
       usage: normalizeUsage(parsed.usage),
       ownerPasscodeHash: parsed.ownerPasscodeHash ?? null,
@@ -45,6 +47,7 @@ export function loadBillingState(): BillingState {
   } catch {
     return {
       account: null,
+      users: [],
       requests: [],
       usage: createEmptyUsage(),
       ownerPasscodeHash: null,
@@ -60,16 +63,34 @@ export function saveBillingState(state: BillingState): void {
   }
 }
 
+export function hasActiveLifetimeForEmail(
+  requests: PaymentRequest[],
+  email: string | null | undefined,
+): boolean {
+  if (!email) return false;
+  if (isOwnerEmail(email)) return true;
+  const normalized = normalizeEmail(email);
+  return requests.some(
+    (r) => normalizeEmail(r.email) === normalized && r.status === 'approved',
+  );
+}
+
+export function hasPendingRequestForEmail(
+  requests: PaymentRequest[],
+  email: string | null | undefined,
+): boolean {
+  if (!email) return false;
+  const normalized = normalizeEmail(email);
+  return requests.some(
+    (r) => normalizeEmail(r.email) === normalized && r.status === 'pending',
+  );
+}
+
 export function computePlanTier(state: BillingState): PlanTier {
   const email = state.account?.email;
   if (!email) return 'free';
   if (isOwnerEmail(email)) return 'owner';
-
-  const normalized = normalizeEmail(email);
-  const hasApproved = state.requests.some(
-    (r) => normalizeEmail(r.email) === normalized && r.status === 'approved',
-  );
-  return hasApproved ? 'lifetime' : 'free';
+  return hasActiveLifetimeForEmail(state.requests, email) ? 'lifetime' : 'free';
 }
 
 export function getLatestRequestForEmail(
@@ -81,6 +102,18 @@ export function getLatestRequestForEmail(
   const matching = requests
     .filter((r) => normalizeEmail(r.email) === normalized)
     .sort((a, b) => b.createdAt - a.createdAt);
+  return matching[0] ?? null;
+}
+
+export function getApprovedRequestForEmail(
+  requests: PaymentRequest[],
+  email: string | null | undefined,
+): PaymentRequest | null {
+  if (!email) return null;
+  const normalized = normalizeEmail(email);
+  const matching = requests
+    .filter((r) => normalizeEmail(r.email) === normalized && r.status === 'approved')
+    .sort((a, b) => (b.reviewedAt ?? b.createdAt) - (a.reviewedAt ?? a.createdAt));
   return matching[0] ?? null;
 }
 

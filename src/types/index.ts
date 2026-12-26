@@ -147,6 +147,16 @@ export interface UserAccount {
   signedInAt: number;
 }
 
+export interface AuthUserRecord {
+  email: string;
+  name: string;
+  salt: string;
+  passwordHash: string;
+  securityQuestion: string;
+  securityAnswerHash: string;
+  createdAt: number;
+}
+
 export interface PaymentRequest {
   id: string;
   orderRef: string;
@@ -171,9 +181,31 @@ export interface DailyUsage {
 
 export interface BillingState {
   account: UserAccount | null;
+  users: AuthUserRecord[];
   requests: PaymentRequest[];
   usage: DailyUsage;
   /** Optional SHA-256 hash of owner passcode for extra local guard */
   ownerPasscodeHash?: string | null;
 }
+
+export type AgentStepStatus = 'pending' | 'running' | 'done' | 'error';
+
+export interface AgentStep {
+  id: string;
+  title: string;
+  instruction: string;
+  output: string;
+  status: AgentStepStatus;
+}
+
+export interface AgentRun {
+  id: string;
+  mode: 'assistant' | 'agent';
+  goal: string;
+  templateLabel?: string;
+  steps: AgentStep[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 

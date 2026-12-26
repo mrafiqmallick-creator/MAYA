@@ -38,13 +38,18 @@ npm run build
 npm run preview
 ```
 
-## Plans, India UPI (₹99 Lifetime) & Owner Approval
+## Accounts, Plans, India UPI (₹99 Lifetime) & Owner Approval
 
+- **Register, Login, Forgot & Change Password:** Full account flow with per-user salted SHA-256 password hashing and security-question recovery.
 - **Free Plan (₹0):** 20 messages/day, Flash models, 6 built-in Gems, 2 Image Studio generations/day, up to 3 Saved Info facts, Markdown export.
-- **Lifetime Premium (₹99 one-time):** Unlimited chat, `MAYA 2.5 Pro`, Deep Research, Google Search grounding, custom Gems, unlimited Image Studio & Canvas AI refine, JSON/PDF export & full backups.
-- **Original UPI Checkout (`8092024496@ybl`):** Generates a real scannable UPI QR code and `upi://pay` deep link for ₹99. Submitting a 12-digit UTR sets the request to **Pending Owner Approval** — there is **no fake auto-unlock**.
-- **Owner Free Access (`mrafiqmallick@gmail.com`):** Signing in with the owner email grants automatic free Lifetime access and unlocks the **Owner Approval Panel** (with UTR verification, approve/reject/revoke, manual grant, optional SHA-256 passcode lock, and CSV export).
+- **Lifetime Premium (₹99 one-time — permanent lock):**
+  - **AI Assistant Pro** (Email Pro, Study Coach, Code Reviewer, Business Planner, Hinglish Communicator, Notes → Action Items)
+  - **Autonomous AI Agent** (Multi-step Goal Planner & Executor with live progress, copy, Save to Chat, Canvas export, and run history)
+  - Unlimited chat, `MAYA 2.5 Pro`, Deep Research, Google Search grounding, custom Gems, unlimited Image Studio & Canvas AI refine, JSON/PDF export & full backups.
+- **One-Time Purchase Lock (No Re-Buy):** Once a user's email has an approved Lifetime Premium plan (or while a payment is pending), the checkout form is permanently locked with a **Purchased — Lifetime Active** badge and downloadable receipt.
+- **Original UPI Checkout (`8092024496@ybl`):** Real scannable UPI QR code and `upi://pay` deep link for ₹99. Submitting a 12-digit UTR sets the request to **Pending Owner Approval** — zero fake auto-unlock.
+- **Owner Free Access (`mrafiqmallick@gmail.com`):** Registering/logging in with the owner email grants automatic free Lifetime access and unlocks the **Owner Approval Panel** (UTR check, approve/reject/revoke, manual grant, optional SHA-256 passcode lock, CSV export).
 
-> **Important:** In this frontend-only build, billing records and approvals live in browser `localStorage` (single-device). For real multi-device users and tamper-proof payment verification, connect Firebase Auth + Firestore (or a server-side payment gateway like Razorpay/Cashfree with webhooks).
+> **Important:** In this frontend-only build, auth hashes, payment requests, and approvals live in browser `localStorage` (single-device). For real multi-device users, email OTP password resets, and tamper-proof payment locks, connect Firebase Auth + Firestore (or a server-side payment gateway like Razorpay/Cashfree with webhooks).
 
 > **Note:** API keys entered in Settings are stored only in your browser's `localStorage` and are never included when exporting backups.

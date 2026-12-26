@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Upload, X } from 'lucide-react';
 import type {
+  AgentRun,
   AppSettings,
   Attachment,
+  AuthUserRecord,
   BillingState,
   CanvasDocument,
   ChatSession,
@@ -22,10 +24,13 @@ import {
   computePlanTier,
   createOrderRef,
   createPaymentRequest,
+  hasActiveLifetimeForEmail,
+  hasPendingRequestForEmail,
   loadBillingState,
   normalizeUsage,
   saveBillingState,
 } from './services/billing';
+import { loadAgentRuns, saveAgentRuns } from './services/agentEngine';
 import {
   buildExportBundle,
   clearAllStoredChats,
@@ -62,6 +67,8 @@ import { SearchModal } from './components/SearchModal';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { UpgradeModal } from './components/UpgradeModal';
 import { OwnerApprovalModal } from './components/OwnerApprovalModal';
+import { AuthModal, type AuthTab } from './components/AuthModal';
+import { AgentStudioModal } from './components/AgentStudioModal';
 import { ToastContainer } from './components/Toast';
 
 const DEFAULT_CANVAS: CanvasDocument = {
@@ -102,6 +109,7 @@ export function App() {
   const [images, setImages] = useState<GeneratedImageItem[]>(() => loadImages());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [billing, setBilling] = useState<BillingState>(() => loadBillingState());
+  const [agentRuns, setAgentRuns] = useState<AgentRun[]>(() => loadAgentRuns());
 
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<string>(settings.defaultModel || MODEL_OPTIONS[0].id);
@@ -123,11 +131,16 @@ export function App() {
   const [canvasDoc, setCanvasDoc] = useState<CanvasDocument>(DEFAULT_CANVAS);
 
   const [showGems, setShowGems] = useState(false);
+  const [showAgent, setShowAgent] = useState(false);
   const [showStudio, setShowStudio] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
   const [showLive, setShowLive] = useState(false);
+  const [authState, setAuthState] = useState<{ open: boolean; tab: AuthTab }>({
+    open: false,
+    tab: 'login',
+  });
   const [upgradeState, setUpgradeState] = useState<{ open: boolean; reason: string | null }>({
     open: false,
     reason: null,
@@ -165,6 +178,7 @@ export function App() {
   useEffect(() => { saveImages(images); }, [images]);
   useEffect(() => { saveSettings(settings); }, [settings]);
   useEffect(() => { saveBillingState(billing); }, [billing]);
+  useEffect(() => { saveAgentRuns(agentRuns); }, [agentRuns]);
 
   const plan = useMemo(() => computePlanTier(billing), [billing]);
   const isOwner = isOwnerEmail(billing.account?.email);
@@ -262,8 +276,10 @@ export function App() {
         handleNewChat();
       } else if (e.key === 'Escape') {
         if (lightboxSrc) setLightboxSrc(null);
+        else if (authState.open) setAuthState((s) => ({ ...s, open: false }));
         else if (showOwnerPanel) setShowOwnerPanel(false);
         else if (upgradeState.open) setUpgradeState((s) => ({ ...s, open: false }));
+        else if (showAgent) setShowAgent(false);
         else if (showSearch) setShowSearch(false);
         else if (showCamera) setShowCamera(false);
         else if (showGems) setShowGems(false);
@@ -276,10 +292,12 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    authState.open,
     handleNewChat,
     handleStopStreaming,
     lightboxSrc,
     settingsState.open,
+    showAgent,
     showCamera,
     showGems,
     showLibrary,
@@ -921,9 +939,26 @@ export function App() {
     notify(`Switched to ${gem.icon} ${gem.name}`);
   };
 
-  // Account & UPI Payment Approval handlers
-  const handleSignIn = (account: UserAccount) => {
+  // Account, Auth & UPI Payment Approval handlers
+  const handleRegisterSuccess = (record: AuthUserRecord, account: UserAccount) => {
+    setBilling((prev) => ({
+      ...prev,
+      users: [...prev.users, record],
+      account,
+    }));
+  };
+
+  const handleLoginSuccess = (account: UserAccount) => {
     setBilling((prev) => ({ ...prev, account }));
+  };
+
+  const handleUserUpdated = (updated: AuthUserRecord) => {
+    setBilling((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        normalizeEmail(u.email) === normalizeEmail(updated.email) ? updated : u,
+      ),
+    }));
   };
 
   const handleSignOut = () => {
@@ -939,6 +974,18 @@ export function App() {
     utr: string;
     note?: string;
   }): { ok: boolean; error?: string } => {
+    if (hasActiveLifetimeForEmail(billing.requests, data.email)) {
+      return {
+        ok: false,
+        error: 'Lifetime Premium is already permanently active for this email. Re-purchase is disabled.',
+      };
+    }
+    if (hasPendingRequestForEmail(billing.requests, data.email)) {
+      return {
+        ok: false,
+        error: 'You already have a pending payment waiting for owner approval.',
+      };
+    }
     const duplicate = billing.requests.some(
       (r) => r.utr === data.utr.trim() && r.status !== 'rejected',
     );
@@ -951,6 +998,41 @@ export function App() {
     const req = createPaymentRequest(data);
     setBilling((prev) => ({ ...prev, requests: [req, ...prev.requests] }));
     return { ok: true };
+  };
+
+  const handleSendAgentReportToChat = (title: string, markdown: string) => {
+    const u: Message = { id: uid('msg'), role: 'user', content: `Run AI Agent: ${title}`, createdAt: Date.now() };
+    const a: Message = {
+      id: uid('msg'),
+      role: 'assistant',
+      content: markdown,
+      modelName: `${selectedModel.label} · Agent`,
+      createdAt: Date.now(),
+    };
+    if (!activeChatId) {
+      const id = uid('chat');
+      setChats((prev) => [
+        {
+          id,
+          title: deriveChatTitle(`Agent: ${title}`),
+          messages: [u, a],
+          gemId: activeGemId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+        ...prev,
+      ]);
+      setActiveChatId(id);
+    } else {
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === activeChatId
+            ? { ...c, messages: [...c.messages, u, a], updatedAt: Date.now() }
+            : c,
+        ),
+      );
+    }
+    notify('Saved Agent report to chat');
   };
 
   const handleApproveRequest = (requestId: string) => {
@@ -969,7 +1051,7 @@ export function App() {
           : r,
       ),
     }));
-    notify('Payment approved — Lifetime Premium unlocked');
+    notify('Payment approved — Lifetime Premium permanently unlocked');
   };
 
   const handleRejectRequest = (requestId: string, reason: string) => {
@@ -1038,6 +1120,7 @@ export function App() {
         isLiveMode={isLiveMode}
         plan={plan}
         isOwner={isOwner}
+        accountName={billing.account?.name ?? null}
         pendingApprovalCount={pendingApprovalCount}
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -1060,8 +1143,13 @@ export function App() {
         }}
         onOpenSearch={() => setShowSearch(true)}
         onOpenGems={() => setShowGems(true)}
+        onOpenAgent={() => setShowAgent(true)}
         onOpenStudio={() => setShowStudio(true)}
         onOpenLibrary={() => setShowLibrary(true)}
+        onOpenAuth={() => {
+          if (billing.account) openUpgrade(null);
+          else setAuthState({ open: true, tab: 'login' });
+        }}
         onOpenUpgrade={() => openUpgrade(null)}
         onOpenOwnerPanel={() => setShowOwnerPanel(true)}
         onOpenSettings={() => setSettingsState({ open: true, tab: 'api' })}
@@ -1131,6 +1219,7 @@ export function App() {
                   }
                 }}
                 onOpenCanvas={() => setCanvasOpen(true)}
+                onOpenAgent={() => setShowAgent(true)}
                 onOpenStudio={() => setShowStudio(true)}
                 onOpenLiveVoice={() => setShowLive(true)}
                 onOpenGems={() => setShowGems(true)}
@@ -1219,6 +1308,25 @@ export function App() {
       )}
 
       {/* Modals */}
+      {showAgent && (
+        <AgentStudioModal
+          isPremium={isPremium}
+          runs={agentRuns}
+          settings={settings}
+          model={selectedModel}
+          gem={activeGem}
+          memories={memories}
+          onClose={() => setShowAgent(false)}
+          onSaveRun={(run) => setAgentRuns((prev) => [run, ...prev.filter((x) => x.id !== run.id)])}
+          onDeleteRun={(id) => setAgentRuns((prev) => prev.filter((r) => r.id !== id))}
+          onOpenUpgrade={(reason) => openUpgrade(reason)}
+          onSendAssistantPrompt={(prompt) => sendMessage(prompt)}
+          onSendReportToChat={handleSendAgentReportToChat}
+          onOpenInCanvas={handleOpenInCanvas}
+          onNotify={notify}
+        />
+      )}
+
       {showGems && (
         <GemsModal
           builtInGems={BUILT_IN_GEMS}
@@ -1340,13 +1448,14 @@ export function App() {
 
       {upgradeState.open && (
         <UpgradeModal
+          key={billing.account?.email ?? 'guest'}
           account={billing.account}
           plan={plan}
           requests={billing.requests}
           usage={todayUsage}
           reason={upgradeState.reason}
           onClose={() => setUpgradeState({ open: false, reason: null })}
-          onSignIn={handleSignIn}
+          onOpenAuth={(tab) => setAuthState({ open: true, tab })}
           onSignOut={handleSignOut}
           onSubmitPaymentRequest={handleSubmitPaymentRequest}
           onOpenOwnerPanel={() => setShowOwnerPanel(true)}
@@ -1366,6 +1475,19 @@ export function App() {
           onSetOwnerPasscode={(hash) =>
             setBilling((prev) => ({ ...prev, ownerPasscodeHash: hash }))
           }
+          onNotify={notify}
+        />
+      )}
+
+      {authState.open && (
+        <AuthModal
+          initialTab={authState.tab}
+          users={billing.users}
+          currentAccount={billing.account}
+          onClose={() => setAuthState((s) => ({ ...s, open: false }))}
+          onRegisterSuccess={handleRegisterSuccess}
+          onLoginSuccess={handleLoginSuccess}
+          onUserUpdated={handleUserUpdated}
           onNotify={notify}
         />
       )}

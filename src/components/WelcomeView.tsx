@@ -1,4 +1,4 @@
-import { ArrowUpRight, AudioLines, Code2, Image as ImageIcon, Search, Sparkles } from 'lucide-react';
+import { ArrowUpRight, AudioLines, Bot, Code2, Image as ImageIcon, Search, Sparkles } from 'lucide-react';
 import type { Gem } from '../types';
 import { WELCOME_STARTERS } from '../data/presets';
 import { MayaLogo } from './Icons';
@@ -7,6 +7,7 @@ interface WelcomeViewProps {
   activeGem: Gem | null;
   onSelectPrompt: (prompt: string) => void;
   onOpenCanvas: () => void;
+  onOpenAgent: () => void;
   onOpenStudio: () => void;
   onOpenLiveVoice: () => void;
   onOpenGems: () => void;
@@ -16,6 +17,7 @@ export function WelcomeView({
   activeGem,
   onSelectPrompt,
   onOpenCanvas,
+  onOpenAgent,
   onOpenStudio,
   onOpenLiveVoice,
   onOpenGems,
@@ -62,6 +64,10 @@ export function WelcomeView({
       </div>
 
       <div className="welcome-quick-actions">
+        <button type="button" className="quick-chip" onClick={onOpenAgent}>
+          <Bot size={15} />
+          <span>AI Agent (Pro)</span>
+        </button>
         <button type="button" className="quick-chip" onClick={onOpenCanvas}>
           <Code2 size={15} />
           <span>Open Canvas</span>

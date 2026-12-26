@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   BookOpen,
+  Bot,
   Check,
   Crown,
   Image as ImageIcon,
+  LogIn,
   Menu,
   MessageSquare,
   Pencil,
@@ -28,6 +30,7 @@ interface SidebarProps {
   isLiveMode: boolean;
   plan: PlanTier;
   isOwner: boolean;
+  accountName?: string | null;
   pendingApprovalCount: number;
   onToggleCollapse: () => void;
   onCloseMobile: () => void;
@@ -38,8 +41,10 @@ interface SidebarProps {
   onDeleteChat: (id: string) => void;
   onOpenSearch: () => void;
   onOpenGems: () => void;
+  onOpenAgent: () => void;
   onOpenStudio: () => void;
   onOpenLibrary: () => void;
+  onOpenAuth: () => void;
   onOpenUpgrade: () => void;
   onOpenOwnerPanel: () => void;
   onOpenSettings: () => void;
@@ -55,6 +60,7 @@ export function Sidebar({
   isLiveMode,
   plan,
   isOwner,
+  accountName,
   pendingApprovalCount,
   onToggleCollapse,
   onCloseMobile,
@@ -65,8 +71,10 @@ export function Sidebar({
   onDeleteChat,
   onOpenSearch,
   onOpenGems,
+  onOpenAgent,
   onOpenStudio,
   onOpenLibrary,
+  onOpenAuth,
   onOpenUpgrade,
   onOpenOwnerPanel,
   onOpenSettings,
@@ -164,6 +172,28 @@ export function Sidebar({
         )}
 
         <div className="sidebar-nav-section">
+          <button
+            id="nav-agent"
+            type="button"
+            className="sidebar-nav-btn"
+            onClick={() => {
+              onOpenAgent();
+              onCloseMobile();
+            }}
+            title="AI Assistant & Autonomous Agent (Premium)"
+          >
+            <Bot size={17} />
+            {showLabels && (
+              <>
+                <span>AI Agent</span>
+                {plan === 'free' && (
+                  <span className="model-tier-tag" style={{ marginLeft: 'auto' }}>
+                    Pro
+                  </span>
+                )}
+              </>
+            )}
+          </button>
           <button
             id="nav-gems"
             type="button"
@@ -358,6 +388,23 @@ export function Sidebar({
                   </span>
                 )}
               </>
+            )}
+          </button>
+          <button
+            id="nav-auth"
+            type="button"
+            className="sidebar-nav-btn"
+            onClick={() => {
+              onOpenAuth();
+              onCloseMobile();
+            }}
+            title={accountName ? `Signed in as ${accountName}` : 'Login / Register'}
+          >
+            <LogIn size={17} />
+            {showLabels && (
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {accountName ? accountName : 'Login / Register'}
+              </span>
             )}
           </button>
           <button
